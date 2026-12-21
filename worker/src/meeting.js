@@ -28,4 +28,4 @@ $("connectBtn").onclick=connect;$("sendBtn").onclick=send;$("prompt").addEventLi
 $("speakBtn").onclick=()=>{if(!lastReply)return setStatus("There is no reply to read yet.");if(!("speechSynthesis"in window))return setStatus("Speech output is not supported in this browser.");speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(lastReply))};
 $("micBtn").onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return setStatus("Voice typing is not supported here. You can type your message instead.");if(recognition){recognition.stop();recognition=null;$("micBtn").textContent="🎙 Mic";return}recognition=new SR();recognition.lang="en-IN";recognition.interimResults=false;recognition.onresult=e=>{$("prompt").value+=($("prompt").value?" ":"")+e.results[0][0].transcript};recognition.onerror=()=>setStatus("Microphone input was unavailable.");recognition.onend=()=>{$("micBtn").textContent="🎙 Mic";recognition=null};$("micBtn").textContent="Listening…";recognition.start()};
 })();
-</script></body></html>\`;
+</script></body></html>`;
