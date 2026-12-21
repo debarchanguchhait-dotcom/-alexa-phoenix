@@ -154,7 +154,8 @@ export async function finishOAuth(request, env, provider) {
   if (!response.ok || tokens.error) {
     return new Response("OAuth token exchange failed: " + String(tokens.error_description || tokens.error || response.status).slice(0, 180), { status: 502 });
   }
-  if (tokens.expires_in) tokens.expires_at = Date.now() + Number(tokens.expires_in) * 1000;\n  const encrypted = await encrypt(env, tokens);
+  if (tokens.expires_in) tokens.expires_at = Date.now() + Number(tokens.expires_in) * 1000;
+  const encrypted = await encrypt(env, tokens);
   const label = provider === "notion" ? (tokens.workspace_name || tokens.owner?.user?.name || "") :
     provider === "todoist" ? (tokens.user_name || "") : "";
   await env.DB.prepare("INSERT INTO oauth_connections (provider, encrypted_tokens, scopes, connected_at, account_label) VALUES (?, ?, ?, ?, ?) ON CONFLICT(provider) DO UPDATE SET encrypted_tokens=excluded.encrypted_tokens, scopes=excluded.scopes, connected_at=excluded.connected_at, account_label=excluded.account_label")
