@@ -116,7 +116,6 @@ async function sendLangfuseTrace(env,data){
  if(!secret||!project)return;
  try{
   const traceId=lfId(16);
-  const rootId=lfId(8);
   const start=data.startedAt||Date.now();
   const end=data.endedAt||Date.now();
   const spans=[];
@@ -134,7 +133,7 @@ async function sendLangfuseTrace(env,data){
    spans.push({traceId,spanId,...(parent?{parentSpanId:parent}:{}),name,kind:1,startTimeUnixNano:String(Math.max(0,startAt)*1000000),endTimeUnixNano:String(Math.max(startAt,endAt)*1000000),attributes,status:{code:status==="error"?2:1,...(status==="error"?{message:"Task execution failed"}:{})}});
    return spanId;
   };
-  add("ALEXA Phoenix task","chain",null,start,end,{task_id:data.id,provider:data.provider||"automatic"},data.status==="failed"?"error":"ok");
+  const rootId=add("ALEXA Phoenix task","chain",null,start,end,{task_id:data.id,provider:data.provider||"automatic"},data.status==="failed"?"error":"ok");
   if(data.managerProvider)add("Manager planning","generation",rootId,start,end,{provider:data.managerProvider});
   for(const item of data.agents||[]){
    const agentId=add(item.name+" · "+item.division,"agent",rootId,start,end,{provider:item.provider||"unknown",division:item.division,path:item.path});
