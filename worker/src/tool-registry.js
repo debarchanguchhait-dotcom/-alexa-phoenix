@@ -37,17 +37,20 @@ const AGENT_TOOL_POLICIES = Object.freeze({
   "social-media": ["browser.research", "analytics.read"],
   "engineering": ["github.read", "cloudflare.read", "browser.research", "files.read"],
   "development": ["github.read", "cloudflare.read", "browser.research", "files.read"],
-  "research": ["browser.research", "analytics.read", "files.read", "notion.read"],
-  "project-management": ["todoist.read", "calendar.read", "notion.read", "files.read"],\n  "customer-support": ["gmail.read", "notion.read", "files.read"],\n  "research": ["browser.research", "analytics.read", "files.read", "notion.read", "gmail.read"],
-  "sales": ["crm.read", "browser.research", "files.read"],
-  "customer-support": ["gmail.read", "notion.read", "files.read"]
+  "research": ["browser.research", "analytics.read", "files.read", "notion.read", "gmail.read"],
+  "project-management": ["todoist.read", "calendar.read", "notion.read", "files.read"],
+  "customer-support": ["gmail.read", "notion.read", "files.read"],
+  "sales": ["crm.read", "browser.research", "files.read"]
 });
 
 export function listTools({ category, includeDisabled = true, env } = {}) {
   const available = {
     github: Boolean(env?.GITHUB_TOKEN),
     cloudflare: Boolean(env?.CLOUDFLARE_API_TOKEN && env?.CLOUDFLARE_ACCOUNT_ID),
-    notion: Boolean(env?.NOTION_API_TOKEN),\n    gmail: Boolean(env?.GOOGLE_CLIENT_ID && env?.GOOGLE_CLIENT_SECRET),\n    google_calendar: Boolean(env?.GOOGLE_CLIENT_ID && env?.GOOGLE_CLIENT_SECRET),\n    google: Boolean(env?.GOOGLE_CLIENT_ID && env?.GOOGLE_CLIENT_SECRET)
+    notion: Boolean(env?.NOTION_API_TOKEN),
+    gmail: Boolean(env?.GOOGLE_CLIENT_ID && env?.GOOGLE_CLIENT_SECRET),
+    google_calendar: Boolean(env?.GOOGLE_CLIENT_ID && env?.GOOGLE_CLIENT_SECRET),
+    google: Boolean(env?.GOOGLE_CLIENT_ID && env?.GOOGLE_CLIENT_SECRET)
   };
   return TOOL_REGISTRY.filter(tool =>
     (!category || tool.category === category) &&
