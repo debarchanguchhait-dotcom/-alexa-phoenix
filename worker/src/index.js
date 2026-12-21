@@ -28,10 +28,10 @@ async function agencyAgents(){
  const response=await fetch(AGENCY_README,{headers:{"user-agent":"ALEXA-Phoenix"}});
  if(!response.ok)throw new Error("Agency catalogue README unavailable ("+response.status+")");
  const readme=await response.text();
- const paths=[...readme.matchAll(/\\]\(([^)]+\\.md)(?:#[^)]*)?\\)/g)].map(m=>m[1]).filter(p=>/^[^/]+\\/.+\\.md$/.test(p));
+ const paths=[...readme.matchAll(/\]\(([^)]+\.md)(?:#[^)]*)?\)/g)].map(m=>m[1]).filter(p=>/^[^/]+\/.+\.md$/.test(p));
  const unique=[...new Set(paths)];
  if(!unique.length)throw new Error("No specialist roles found in Agency catalogue README");
- return unique.map(path=>{const parts=path.split("/");const file=parts.pop();return {division:parts[0],file,name:file.replace(/\\.md$/,"").replace(/-/g," "),path};});
+ return unique.map(path=>{const parts=path.split("/");const file=parts.pop();return {division:parts[0],file,name:file.replace(/\.md$/,"").replace(/-/g," "),path};});
 }
 function chooseAgent(agents,task,requested){
  if(requested){
