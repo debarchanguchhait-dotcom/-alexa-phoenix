@@ -22,8 +22,38 @@ async function cloudflareRequest(env,path){
 export function toolAvailability(env){
  return {
   github:Boolean(env.GITHUB_TOKEN),
-  cloudflare:Boolean(env.CLOUDFLARE_API_TOKEN&&env.CLOUDFLARE_ACCOUNT_ID)
+  cloudflare:Boolean(env.CLOUDFLARE_API_TOKEN&&env.CLOUDFLARE_ACCOUNT_ID),
+  notion:Boolean(env.NOTION_API_TOKEN)
  };
+}
+async function notionRequest(env,path,options={}){
+ const token=required(env.NOTION_API_TOKEN,"NOTION_API_TOKEN");
+ const response=await fetch("https://api.notion.com/v1"+path,{method:options.method||"GET",headers:{authorization:"Bearer "+token,"Notion-Version":"2022-06-28","content-type":"application/json"},body:options.body?JSON.stringify(options.body):undefined});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error("Notion API "+response.status+": "+(data.message||data.code||"request failed"));
+ return data;
+}
+function validNotionId(value){const id=String(value||"").replace(/-/g,"");if(!/^[a-f0-9]{32}$/i.test(id))throw new Error("Provide a valid Notion page or block ID.");return id;}
+async function notionRead(env,input){
+ const action=String(input.action||"search");
+ if(action==="search"){
+  const body={page_size:Math.min(Math.max(Number(input.page_size)||10,1),25)};
+  if(typeof input.query==="string"&&input.query.trim())body.query=input.query.trim().slice(0,200);
+  if(input.start_cursor)body.start_cursor=String(input.start_cursor).slice(0,200);
+  const data=await notionRequest(env,"/search",{method:"POST",body});
+  return {has_more:Boolean(data.has_more),next_cursor:data.next_cursor||null,results:(data.results||[]).map(x=>({id:x.id,url:x.url,object:x.object,title:(x.title||x.properties?.title?.title||x.properties?.Name?.title||[]).map(t=>t.plain_text||"").join(""),last_edited_time:x.last_edited_time}))};
+ }
+ if(action==="page"){
+  const id=validNotionId(input.page_id);const data=await notionRequest(env,"/pages/"+id);
+  return {id:data.id,url:data.url,created_time:data.created_time,last_edited_time:data.last_edited_time,properties:data.properties};
+ }
+ if(action==="blocks"){
+  const id=validNotionId(input.block_id||input.page_id),limit=Math.min(Math.max(Number(input.page_size)||50,1),100);
+  const params=new URLSearchParams({page_size:String(limit)});if(input.start_cursor)params.set("start_cursor",String(input.start_cursor).slice(0,200));
+  const data=await notionRequest(env,"/blocks/"+id+"/children?"+params.toString());
+  return {has_more:Boolean(data.has_more),next_cursor:data.next_cursor||null,results:(data.results||[]).map(b=>({id:b.id,type:b.type,has_children:b.has_children,text:(b[b.type]?.rich_text||b[b.type]?.title||[]).map(t=>t.plain_text||"").join(""),url:b[b.type]?.url||null}))};
+ }
+ throw new Error("Supported Notion actions are search, page and blocks.");
 }
 export async function executeReadTool(env,tool,input={}){
  if(tool==="github.read" && input.action==="repo"){
@@ -41,6 +71,7 @@ export async function executeReadTool(env,tool,input={}){
   const content=data.encoding==="base64"?atob(data.content.replace(/\s/g,"")):data.content;
   return {path:data.path,size:data.size,sha:data.sha,html_url:data.html_url,content:content.slice(0,30000)};
  }
+ if(tool==="notion.read")return await notionRead(env,input);
  if(tool==="cloudflare.read" && input.action==="workers.list"){
   const data=await cloudflareRequest(env,"/workers/scripts");
   return data.map(w=>({id:w.id,created_on:w.created_on,modified_on:w.modified_on,usage_model:w.usage_model})); 
