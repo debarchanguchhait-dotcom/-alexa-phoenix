@@ -40,7 +40,7 @@ function json(data, status = 200) {
 }
 function b64url(bytes) {
   let s = ""; for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 function randomState() {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
@@ -111,13 +111,16 @@ export async function finishOAuth(request, env, provider) {
   const redirectUri = new URL("/oauth/" + provider + "/callback", request.url).toString();
   const form = new URLSearchParams({ code, redirect_uri: redirectUri });
   let headers = { "content-type": "application/x-www-form-urlencoded" };
+  let tokenBody;
   if (provider === "notion") {
-    headers.authorization = "Basic " + btoa(p.clientId + ":" + p.clientSecret);
-    form.set("grant_type", "authorization_code");
+    headers = { "content-type": "application/json", authorization: "Basic " + btoa(p.clientId + ":" + p.clientSecret) };
+    tokenBody = JSON.stringify({ grant_type: "authorization_code", code, redirect_uri: redirectUri });
   } else if (provider === "google") {
     form.set("client_id", p.clientId); form.set("client_secret", p.clientSecret); form.set("grant_type", "authorization_code");
+    tokenBody = form;
   } else {
     form.set("client_id", p.clientId); form.set("client_secret", p.clientSecret);
+    tokenBody = form;
   }
   const response = await fetch(p.token, { method: "POST", headers, body: tokenBody });
   const tokens = await response.json().catch(() => ({}));
