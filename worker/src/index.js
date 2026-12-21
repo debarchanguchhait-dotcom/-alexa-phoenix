@@ -193,28 +193,21 @@ async function aguiTurn(env,input,url){
  const last=[...messages].reverse().find(m=>m.role==="user");
  const userText=typeof last?.content==="string"?last.content:Array.isArray(last?.content)?last.content.map(x=>x.text||"").join("\n"):String(last?.content||"");
  if(!userText.trim())throw new Error("Send a user message to the agent.");
- const roleText=messages.filter(m=>m.role==="system"||m.role==="developer").map(m=>typeof m.content==="string"?m.content:"").join("\n").slice(0,8000);
- const title="OpenBot conversation";
  const preferred=typeof input.forwardedProps?.provider==="string"?input.forwardedProps.provider:null;
  const requested=url.searchParams.get("agent");
  const agents=await agencyAgents();
  const selected=requested?agents.filter(a=>a.path===requested):[];
- let contributions=[],managerPlanText="Direct OpenBot conversation";
  if(selected.length){
-  contributions=await Promise.all([runSpecialistWithTools(env,selected[0],title,roleText+"\n\nUser request: "+userText,managerPlanText,preferred)]);
- }else{
-  const plan=await planTeam(env,agents,title,roleText+"\n\nUser request: "+userText,preferred);
-  managerPlanText=plan.plan;
-  contributions=await Promise.all(plan.team.map(a=>runSpecialistWithTools(env,a,title,roleText+"\n\nUser request: "+userText,managerPlanText,preferred)));
+  const roleText=messages.filter(m=>m.role==="system"||m.role==="developer").map(m=>typeof m.content==="string"?m.content:"").join("\n").slice(0,8000);
+  const work=await runSpecialistWithTools(env,selected[0],"OpenBot conversation",roleText+"\n\nUser request: "+userText,"Direct specialist conversation",preferred);
+  return "## "+work.agent.name+" — "+work.agent.division+"\n"+work.result;
  }
- let answer=contributions.map(w=>"## "+w.agent.name+" — "+w.agent.division+"\n"+w.result).join("\n\n");
- const toolNotes=contributions.flatMap(w=>(w.tool_activity||[]).map(t=>"- "+w.agent.name+" · "+t.tool+": "+(t.ok?"read completed":"read failed")));
- if(toolNotes.length)answer+="\n\n### Tool activity\n"+toolNotes.join("\n");
- if(contributions.length>1){
-  const synthesis=await runProviders(env,[{role:"system",content:"You are ALEXA Phoenix. Answer the user using the specialist reports. Be direct and disclose limitations. Do not claim external actions."},{role:"user",content:"User: "+userText+"\n\nSpecialist reports:\n"+answer+"\n\nManager plan: "+managerPlanText+"\nCreate a clear consolidated answer."}],preferred);
-  answer=synthesis.result+(toolNotes.length?"\n\n### Agent tool activity\n"+toolNotes.join("\n"):"");
- }
- return answer;
+ const history=messages.filter(m=>["user","assistant"].includes(m.role)).slice(-16).map(m=>({role:m.role,content:typeof m.content==="string"?m.content:Array.isArray(m.content)?m.content.map(x=>x.text||"").join("\n"):String(m.content||"")}));
+ const response=await runProviders(env,[
+  {role:"system",content:"You are ALEXA Phoenix, the Chief of Staff. Respond directly and promptly in a helpful conversational style. For greetings and simple questions, answer briefly; do not start a multi-agent team unless the user explicitly asks for substantial work. Never claim external actions you did not perform."},
+  ...history
+ ],preferred);
+ return response.result;
 }
 function aguiEventStream(events){
  const body=events.map(e=>"data: "+JSON.stringify(e)+"\n\n").join("")+"data: [DONE]\n\n";
