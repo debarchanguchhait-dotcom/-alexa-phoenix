@@ -1,3 +1,5 @@
+import { getGoogleAccessToken } from "./oauth.js";
+
 /**
  * Read-only execution adapters for ALEXA Phoenix.
  * Credentials are Worker secrets; never accepted from request bodies.
