@@ -191,9 +191,9 @@ async function processTask(env,id,body){
 async function aguiTurn(env,input,url){
  const messages=Array.isArray(input.messages)?input.messages:[];
  const last=[...messages].reverse().find(m=>m.role==="user");
- const userText=typeof last?.content==="string"?last.content:Array.isArray(last?.content)?last.content.map(x=>x.text||"").join("\\n"):String(last?.content||"");
+ const userText=typeof last?.content==="string"?last.content:Array.isArray(last?.content)?last.content.map(x=>x.text||"").join("\n"):String(last?.content||"");
  if(!userText.trim())throw new Error("Send a user message to the agent.");
- const roleText=messages.filter(m=>m.role==="system"||m.role==="developer").map(m=>typeof m.content==="string"?m.content:"").join("\\n").slice(0,8000);
+ const roleText=messages.filter(m=>m.role==="system"||m.role==="developer").map(m=>typeof m.content==="string"?m.content:"").join("\n").slice(0,8000);
  const title="OpenBot conversation";
  const preferred=typeof input.forwardedProps?.provider==="string"?input.forwardedProps.provider:null;
  const requested=url.searchParams.get("agent");
@@ -201,23 +201,23 @@ async function aguiTurn(env,input,url){
  const selected=requested?agents.filter(a=>a.path===requested):[];
  let contributions=[],managerPlanText="Direct OpenBot conversation";
  if(selected.length){
-  contributions=await Promise.all([runSpecialistWithTools(env,selected[0],title,roleText+"\\n\\nUser request: "+userText,managerPlanText,preferred)]);
+  contributions=await Promise.all([runSpecialistWithTools(env,selected[0],title,roleText+"\n\nUser request: "+userText,managerPlanText,preferred)]);
  }else{
-  const plan=await planTeam(env,agents,title,roleText+"\\n\\nUser request: "+userText,preferred);
+  const plan=await planTeam(env,agents,title,roleText+"\n\nUser request: "+userText,preferred);
   managerPlanText=plan.plan;
-  contributions=await Promise.all(plan.team.map(a=>runSpecialistWithTools(env,a,title,roleText+"\\n\\nUser request: "+userText,managerPlanText,preferred)));
+  contributions=await Promise.all(plan.team.map(a=>runSpecialistWithTools(env,a,title,roleText+"\n\nUser request: "+userText,managerPlanText,preferred)));
  }
- let answer=contributions.map(w=>"## "+w.agent.name+" — "+w.agent.division+"\\n"+w.result).join("\\n\\n");
+ let answer=contributions.map(w=>"## "+w.agent.name+" — "+w.agent.division+"\n"+w.result).join("\n\n");
  const toolNotes=contributions.flatMap(w=>(w.tool_activity||[]).map(t=>"- "+w.agent.name+" · "+t.tool+": "+(t.ok?"read completed":"read failed")));
- if(toolNotes.length)answer+="\\n\\n### Tool activity\\n"+toolNotes.join("\\n");
+ if(toolNotes.length)answer+="\n\n### Tool activity\n"+toolNotes.join("\n");
  if(contributions.length>1){
-  const synthesis=await runProviders(env,[{role:"system",content:"You are ALEXA Phoenix. Answer the user using the specialist reports. Be direct and disclose limitations. Do not claim external actions."},{role:"user",content:"User: "+userText+"\\n\\nSpecialist reports:\\n"+answer+"\\n\\nManager plan: "+managerPlanText+"\\nCreate a clear consolidated answer."}],preferred);
-  answer=synthesis.result+(toolNotes.length?"\\n\\n### Agent tool activity\\n"+toolNotes.join("\\n"):"");
+  const synthesis=await runProviders(env,[{role:"system",content:"You are ALEXA Phoenix. Answer the user using the specialist reports. Be direct and disclose limitations. Do not claim external actions."},{role:"user",content:"User: "+userText+"\n\nSpecialist reports:\n"+answer+"\n\nManager plan: "+managerPlanText+"\nCreate a clear consolidated answer."}],preferred);
+  answer=synthesis.result+(toolNotes.length?"\n\n### Agent tool activity\n"+toolNotes.join("\n"):"");
  }
  return answer;
 }
 function aguiEventStream(events){
- const body=events.map(e=>"data: "+JSON.stringify(e)+"\\n\\n").join("")+"data: [DONE]\\n\\n";
+ const body=events.map(e=>"data: "+JSON.stringify(e)+"\n\n").join("")+"data: [DONE]\n\n";
  return new Response(body,{headers:{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-cache, no-transform","x-accel-buffering":"no"}});
 }
 
