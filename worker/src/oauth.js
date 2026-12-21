@@ -65,6 +65,33 @@ async function encrypt(env, value) {
   const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, encoded);
   return b64url(new Uint8Array([...iv, ...new Uint8Array(cipher)]));
 }
+
+async function decrypt(env, value) {
+  const key = await encryptionKey(env);
+  const normalized = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+  const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.slice(0, 12) }, key, bytes.slice(12));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+export async function getGoogleAccessToken(env) {
+  await ensureTables(env.DB);
+  const row = await env.DB.prepare("SELECT encrypted_tokens FROM oauth_connections WHERE provider = ?").bind("google").first();
+  if (!row) throw new Error("Google is not connected. Connect Google from the Command Center first.");
+  const tokens = await decrypt(env, row.encrypted_tokens);
+  if (tokens.expires_at && Date.now() < tokens.expires_at - 60000) return tokens.access_token;
+  if (!tokens.refresh_token) {
+    if (tokens.access_token && (!tokens.expires_at || Date.now() < tokens.expires_at)) return tokens.access_token;
+    throw new Error("Google authorization expired. Reconnect Google from the Command Center.");
+  }
+  const config = await providerConfig(env, "google");
+  const response = await fetch(config.token, { method:"POST", headers:{"content-type":"application/x-www-form-urlencoded"}, body:new URLSearchParams({client_id:config.clientId,client_secret:config.clientSecret,refresh_token:tokens.refresh_token,grant_type:"refresh_token"}) });
+  const refreshed = await response.json().catch(() => ({}));
+  if (!response.ok || refreshed.error) throw new Error("Google token refresh failed: " + String(refreshed.error_description || refreshed.error || response.status).slice(0,180));
+  const updated = {...tokens,...refreshed,refresh_token:tokens.refresh_token,expires_at:Date.now()+Number(refreshed.expires_in||3600)*1000};
+  await env.DB.prepare("UPDATE oauth_connections SET encrypted_tokens = ?, connected_at = ? WHERE provider = ?").bind(await encrypt(env,updated),Date.now(),"google").run();
+  return updated.access_token;
+}
 async function ensureTables(db) {
   await db.prepare("CREATE TABLE IF NOT EXISTS oauth_states (state TEXT PRIMARY KEY, provider TEXT NOT NULL, created_at INTEGER NOT NULL)").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS oauth_connections (provider TEXT PRIMARY KEY, encrypted_tokens TEXT NOT NULL, scopes TEXT, connected_at INTEGER NOT NULL, account_label TEXT)").run();
@@ -127,7 +154,7 @@ export async function finishOAuth(request, env, provider) {
   if (!response.ok || tokens.error) {
     return new Response("OAuth token exchange failed: " + String(tokens.error_description || tokens.error || response.status).slice(0, 180), { status: 502 });
   }
-  const encrypted = await encrypt(env, tokens);
+  if (tokens.expires_in) tokens.expires_at = Date.now() + Number(tokens.expires_in) * 1000;\n  const encrypted = await encrypt(env, tokens);
   const label = provider === "notion" ? (tokens.workspace_name || tokens.owner?.user?.name || "") :
     provider === "todoist" ? (tokens.user_name || "") : "";
   await env.DB.prepare("INSERT INTO oauth_connections (provider, encrypted_tokens, scopes, connected_at, account_label) VALUES (?, ?, ?, ?, ?) ON CONFLICT(provider) DO UPDATE SET encrypted_tokens=excluded.encrypted_tokens, scopes=excluded.scopes, connected_at=excluded.connected_at, account_label=excluded.account_label")
