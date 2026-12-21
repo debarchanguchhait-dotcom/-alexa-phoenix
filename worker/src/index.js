@@ -209,6 +209,67 @@ async function aguiTurn(env,input,url){
  ],preferred);
  return response.result;
 }
+
+function mcpReply(id,result,error){
+ const payload=error?{jsonrpc:"2.0",id,error}:{jsonrpc:"2.0",id,result};
+ return new Response(JSON.stringify(payload),{status:200,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
+}
+function mcpTextResult(value,isError=false){
+ const textValue=typeof value==="string"?value:JSON.stringify(value);
+ return {content:[{type:"text",text:textValue}],structuredContent:typeof value==="object"&&value!==null?value:undefined,isError};
+}
+async function handleAlexaMcp(request,env){
+ if(!authorized(request,env))return json({error:"Unauthorized"},401);
+ if(request.method==="GET")return new Response("ALEXA Phoenix MCP endpoint. Use Streamable HTTP POST.",{status:405,headers:{allow:"POST"}});
+ if(request.method!=="POST")return new Response(null,{status:405,headers:{allow:"POST"}});
+ let rpc;try{rpc=await request.json();}catch{return json({error:"Invalid JSON-RPC request"},400);}
+ const id=rpc?.id??null,method=rpc?.method,params=rpc?.params||{};
+ if(rpc?.jsonrpc!=="2.0"||typeof method!=="string")return mcpReply(id,null,{code:-32600,message:"Invalid JSON-RPC request"});
+ if(method==="notifications/initialized"||method==="notifications/cancelled")return new Response(null,{status:202});
+ if(method==="initialize")return mcpReply(id,{protocolVersion:params.protocolVersion||"2025-06-18",capabilities:{tools:{listChanged:false}},serverInfo:{name:"alexa-phoenix",version:"1.0.0"}});
+ if(method==="ping")return mcpReply(id,{});
+ if(method==="tools/list")return mcpReply(id,{tools:[
+  {name:"list_specialists",description:"Search ALEXA Phoenix's approved catalogue of 297 specialist roles. Returns exact specialist_path values for assigning work.",inputSchema:{type:"object",properties:{query:{type:"string",description:"Optional words to search in specialist names and divisions."},division:{type:"string",description:"Optional exact division filter."},limit:{type:"integer",minimum:1,maximum:100,default:30}},additionalProperties:false}},
+  {name:"run_specialist_task",description:"Queue a task for one selected ALEXA Phoenix specialist. Returns a task ID; use get_task to check progress and retrieve the report. This does not authorize external publishing or other consequential actions.",inputSchema:{type:"object",properties:{title:{type:"string",minLength:1,maxLength:200},instructions:{type:"string",minLength:1,maxLength:12000},specialist_path:{type:"string",description:"Exact specialist_path returned by list_specialists."},provider:{type:"string",description:"Optional configured provider name, such as groq."}},required:["title","instructions","specialist_path"],additionalProperties:false}},
+  {name:"get_task",description:"Retrieve the status and result of an ALEXA Phoenix task by its task ID.",inputSchema:{type:"object",properties:{task_id:{type:"string"}},required:["task_id"],additionalProperties:false}},
+  {name:"list_tasks",description:"List recent ALEXA Phoenix tasks and their statuses.",inputSchema:{type:"object",properties:{limit:{type:"integer",minimum:1,maximum:50,default:20}},additionalProperties:false}}
+ ]});
+ if(method!=="tools/call")return mcpReply(id,null,{code:-32601,message:"Method not found"});
+ const name=params.name,args=params.arguments||{};
+ try{
+  if(name==="list_specialists"){
+   const all=await agencyAgents(),q=String(args.query||"").toLowerCase(),division=String(args.division||"").toLowerCase();
+   const found=all.filter(a=>(!q||(a.name+" "+a.division+" "+a.path).toLowerCase().includes(q))&&(!division||a.division.toLowerCase()===division)).slice(0,Math.min(100,Math.max(1,Number(args.limit)||30)));
+   return mcpReply(id,{content:[{type:"text",text:JSON.stringify(found)}],structuredContent:{count:found.length,total_catalogue:all.length,specialists:found}});
+  }
+  if(name==="run_specialist_task"){
+   const title=String(args.title||"").trim(),instructions=String(args.instructions||"").trim(),specialistPath=String(args.specialist_path||"");
+   if(!title||title.length>200||!instructions||instructions.length>12000)return mcpReply(id,{content:[{type:"text",text:"A title and instructions are required (title max 200; instructions max 12000 characters)."}],isError:true});
+   const all=await agencyAgents(),agent=all.find(a=>a.path===specialistPath);
+   if(!agent)return mcpReply(id,{content:[{type:"text",text:"Specialist not found. Call list_specialists and use its exact specialist_path."}],isError:true});
+   const taskId=crypto.randomUUID(),body={title,instructions,agent:agent.path,mode:"single"};
+   if(typeof args.provider==="string"&&args.provider.trim())body.provider=args.provider.trim().toLowerCase();
+   await env.DB.prepare("INSERT INTO tasks (id,title,status) VALUES (?,?,'queued')").bind(taskId,title).run();
+   try{await env.TASK_QUEUE.send({id:taskId,body});}
+   catch(e){await env.DB.prepare("UPDATE tasks SET status='failed',result=? WHERE id=?").bind("Queue unavailable: "+String(e?.message||e),taskId).run();throw new Error("Task queue unavailable.");}
+   return mcpReply(id,{content:[{type:"text",text:JSON.stringify({task_id:taskId,status:"queued",specialist:agent.name,division:agent.division,message:"Task queued. Call get_task with this task_id to follow progress and retrieve the report."})}],structuredContent:{task_id:taskId,status:"queued",specialist:agent.name,division:agent.division}});
+  }
+  if(name==="get_task"){
+   const taskId=String(args.task_id||"").trim();if(!taskId)return mcpReply(id,null,{code:-32602,message:"task_id is required"});
+   const row=await env.DB.prepare("SELECT id,title,status,result,created_at FROM tasks WHERE id=?").bind(taskId).first();
+   if(!row)return mcpReply(id,{content:[{type:"text",text:"Task not found."}],isError:true});
+   return mcpReply(id,{content:[{type:"text",text:JSON.stringify(row)}],structuredContent:row});
+  }
+  if(name==="list_tasks"){
+   const limit=Math.min(50,Math.max(1,Number(args.limit)||20));
+   const rows=await env.DB.prepare("SELECT id,title,status,result,created_at FROM tasks ORDER BY created_at DESC LIMIT ?").bind(limit).all();
+   const tasks=rows.results||[];
+   return mcpReply(id,{content:[{type:"text",text:JSON.stringify(tasks)}],structuredContent:{count:tasks.length,tasks}});
+  }
+  return mcpReply(id,null,{code:-32602,message:"Unknown tool name"});
+ }catch(e){return mcpReply(id,null,{code:-32000,message:String(e?.message||"ALEXA Phoenix MCP tool failed").slice(0,500)});}
+}
+
 function aguiEventStream(events){
  const body=events.map(e=>"data: "+JSON.stringify(e)+"\n\n").join("")+"data: [DONE]\n\n";
  return new Response(body,{headers:{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-cache, no-transform","x-accel-buffering":"no"}});
@@ -218,6 +279,7 @@ export default {async fetch(request,env){
  const url=new URL(request.url);
  if(request.method==="GET"&&url.pathname==="/app")return new Response(DASHBOARD,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store"}});
 
+ if(url.pathname==="/mcp")return await handleAlexaMcp(request,env);
  if(url.pathname==="/ag-ui/capabilities"&&request.method==="GET"){
   if(!authorized(request,env))return json({error:"Unauthorized"},401);
   return json({threadIdState:"server",runIdState:"server",features:{}} ,200);
