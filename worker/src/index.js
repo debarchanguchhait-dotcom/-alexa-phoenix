@@ -1,4 +1,5 @@
 import { listTools, toolsForAgent } from "./tool-registry.js";
+import { MEETING_ROOM } from "./meeting.js";
 import { executeReadTool } from "./tool-executor.js";
 import { startOAuth, finishOAuth, oauthStatus, disconnectOAuth } from "./oauth.js";
 
@@ -278,6 +279,7 @@ function aguiEventStream(events){
 export default {async fetch(request,env){
  const url=new URL(request.url);
  if(request.method==="GET"&&url.pathname==="/app")return new Response(DASHBOARD,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store"}});
+  if(request.method==="GET"&&url.pathname==="/meeting")return new Response(MEETING_ROOM,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store"}});
 
  if(url.pathname==="/mcp")return await handleAlexaMcp(request,env);
  if(url.pathname==="/ag-ui/capabilities"&&request.method==="GET"){
