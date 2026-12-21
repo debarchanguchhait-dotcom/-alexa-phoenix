@@ -1,5 +1,5 @@
 const AGENCY_REF = "dca2ec4dfad654e7e0b355786aa79566ecdeb7d1";
-const AGENCY_TREE = "https://api.github.com/repos/msitarzewski/agency-agents/git/trees/" + AGENCY_REF + "?recursive=1";
+const AGENCY_README = "https://raw.githubusercontent.com/msitarzewski/agency-agents/" + AGENCY_REF + "/README.md";
 const AGENCY_RAW = "https://raw.githubusercontent.com/msitarzewski/agency-agents/" + AGENCY_REF + "/";
 function json(data,status=200){return new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"public, max-age=300"}});}
 function authorized(request,env){return Boolean(env.ADMIN_TOKEN)&&request.headers.get("authorization")==="Bearer "+env.ADMIN_TOKEN;}
@@ -25,11 +25,13 @@ async function runProviders(env,messages,preferred){
  throw new Error("All configured providers failed. "+failures.join(" | "));
 }
 async function agencyAgents(){
- const response=await fetch(AGENCY_TREE,{headers:{accept:"application/vnd.github+json","user-agent":"ALEXA-Phoenix"}});
- if(!response.ok)throw new Error("Agency catalogue unavailable ("+response.status+")");
- const data=await response.json();
- if(data.truncated)throw new Error("Agency catalogue index was truncated");
- return (data.tree||[]).filter(x=>x.type==="blob"&&/^[^/]+\/[^/]+\.md$/.test(x.path)).map(x=>({division:x.path.split("/")[0],file:x.path.split("/")[1],name:x.path.split("/")[1].replace(/\.md$/,"").replace(/-/g," "),path:x.path}));
+ const response=await fetch(AGENCY_README,{headers:{"user-agent":"ALEXA-Phoenix"}});
+ if(!response.ok)throw new Error("Agency catalogue README unavailable ("+response.status+")");
+ const readme=await response.text();
+ const paths=[...readme.matchAll(/\\]\(([^)]+\\.md)(?:#[^)]*)?\\)/g)].map(m=>m[1]).filter(p=>/^[^/]+\\/.+\\.md$/.test(p));
+ const unique=[...new Set(paths)];
+ if(!unique.length)throw new Error("No specialist roles found in Agency catalogue README");
+ return unique.map(path=>{const parts=path.split("/");const file=parts.pop();return {division:parts[0],file,name:file.replace(/\\.md$/,"").replace(/-/g," "),path};});
 }
 function chooseAgent(agents,task,requested){
  if(requested){
