@@ -26,13 +26,13 @@ export function toolAvailability(env){
  };
 }
 export async function executeReadTool(env,tool,input={}){
- if(tool==="github.repo"){
+ if(tool==="github.read" && input.action==="repo"){
   const owner=String(input.owner||"").trim(),repo=String(input.repo||"").trim();
   if(!/^[A-Za-z0-9_.-]{1,100}$/.test(owner)||! /^[A-Za-z0-9_.-]{1,100}$/.test(repo))throw new Error("Provide a valid owner and repository name.");
   const data=await githubRequest(env,"/repos/"+encodeURIComponent(owner)+"/"+encodeURIComponent(repo));
   return {name:data.full_name,description:data.description,default_branch:data.default_branch,private:data.private,html_url:data.html_url,updated_at:data.updated_at};
  }
- if(tool==="github.file"){
+ if(tool==="github.read" && input.action==="file"){
   const owner=String(input.owner||"").trim(),repo=String(input.repo||"").trim(),path=String(input.path||"").replace(/^\/+/, "");
   if(!/^[A-Za-z0-9_.-]{1,100}$/.test(owner)||! /^[A-Za-z0-9_.-]{1,100}$/.test(repo)||!path||path.length>500||path.split("/").some(p=>p===".."||p==="."))throw new Error("Provide valid owner, repository and file path.");
   const ref=input.ref?("?ref="+encodeURIComponent(String(input.ref).slice(0,200))):"";
@@ -41,11 +41,11 @@ export async function executeReadTool(env,tool,input={}){
   const content=data.encoding==="base64"?atob(data.content.replace(/\s/g,"")):data.content;
   return {path:data.path,size:data.size,sha:data.sha,html_url:data.html_url,content:content.slice(0,30000)};
  }
- if(tool==="cloudflare.workers.list"){
+ if(tool==="cloudflare.read" && input.action==="workers.list"){
   const data=await cloudflareRequest(env,"/workers/scripts");
   return data.map(w=>({id:w.id,created_on:w.created_on,modified_on:w.modified_on,usage_model:w.usage_model})); 
  }
- if(tool==="cloudflare.worker.settings"){
+ if(tool==="cloudflare.read" && input.action==="worker.settings"){
   const name=String(input.name||"").trim();
   if(!/^[A-Za-z0-9_-]{1,64}$/.test(name))throw new Error("Provide a valid Worker name.");
   const data=await cloudflareRequest(env,"/workers/scripts/"+encodeURIComponent(name)+"/settings");
