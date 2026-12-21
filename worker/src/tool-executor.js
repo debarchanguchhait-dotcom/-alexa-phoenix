@@ -104,7 +104,9 @@ export async function executeReadTool(env,tool,input={}){
   const content=data.encoding==="base64"?atob(data.content.replace(/\s/g,"")):data.content;
   return {path:data.path,size:data.size,sha:data.sha,html_url:data.html_url,content:content.slice(0,30000)};
  }
- if(tool==="notion.read")return await notionRead(env,input);\n if(tool==="gmail.read")return await gmailRead(env,input);\n if(tool==="calendar.read")return await calendarRead(env,input);
+ if(tool==="notion.read")return await notionRead(env,input);
+ if(tool==="gmail.read")return await gmailRead(env,input);
+ if(tool==="calendar.read")return await calendarRead(env,input);
  if(tool==="cloudflare.read" && input.action==="workers.list"){
   const data=await cloudflareRequest(env,"/workers/scripts");
   return data.map(w=>({id:w.id,created_on:w.created_on,modified_on:w.modified_on,usage_model:w.usage_model})); 
