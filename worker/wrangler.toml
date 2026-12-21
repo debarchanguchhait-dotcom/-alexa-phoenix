@@ -6,3 +6,15 @@ compatibility_date = "2026-12-21"
 binding = "DB"
 database_name = "alexa-phoenix"
 database_id = "625d87c8-aeba-423f-90fa-9bc2b3ea4910"
+
+[[queues.producers]]
+binding = "TASK_QUEUE"
+queue = "alexa-phoenix-tasks"
+
+[[queues.consumers]]
+queue = "alexa-phoenix-tasks"
+max_batch_size = 1
+max_batch_timeout = 1
+max_retries = 3
+retry_delay = 30
+dead_letter_queue = "alexa-phoenix-tasks-dlq"
