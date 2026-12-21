@@ -47,7 +47,7 @@ export function listTools({ category, includeDisabled = true, env } = {}) {
   const available = {
     github: Boolean(env?.GITHUB_TOKEN),
     cloudflare: Boolean(env?.CLOUDFLARE_API_TOKEN && env?.CLOUDFLARE_ACCOUNT_ID),
-    notion: Boolean(env?.NOTION_API_TOKEN),\n    google: Boolean(env?.GOOGLE_CLIENT_ID && env?.GOOGLE_CLIENT_SECRET)
+    notion: Boolean(env?.NOTION_API_TOKEN),\n    gmail: Boolean(env?.GOOGLE_CLIENT_ID && env?.GOOGLE_CLIENT_SECRET),\n    google_calendar: Boolean(env?.GOOGLE_CLIENT_ID && env?.GOOGLE_CLIENT_SECRET),\n    google: Boolean(env?.GOOGLE_CLIENT_ID && env?.GOOGLE_CLIENT_SECRET)
   };
   return TOOL_REGISTRY.filter(tool =>
     (!category || tool.category === category) &&
