@@ -1,5 +1,6 @@
 import { listTools, toolsForAgent } from "./tool-registry.js";
 import { executeReadTool } from "./tool-executor.js";
+import { startOAuth, finishOAuth, oauthStatus, disconnectOAuth } from "./oauth.js";
 
 const AGENCY_REF = "dca2ec4dfad654e7e0b355786aa79566ecdeb7d1";
 const AGENCY_README = "https://raw.githubusercontent.com/msitarzewski/agency-agents/" + AGENCY_REF + "/README.md";
@@ -158,6 +159,27 @@ export default {async fetch(request,env){
   if(!/^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+\.md$/.test(requested))return json({error:"Use /agents/{division}/{file}.md"},400);
   try{const agents=await agencyAgents();const agent=agents.find(a=>a.path===requested);if(!agent)return json({error:"Agent not found in the approved catalogue"},404);return new Response(await loadAgent(agent),{headers:{"content-type":"text/markdown; charset=utf-8","cache-control":"public, max-age=300"}});}
   catch(e){return json({error:String(e.message||e)},502);}
+ }
+ if(url.pathname.startsWith("/oauth/")){
+  const parts=url.pathname.split("/").filter(Boolean);
+  const provider=parts[1], action=parts[2];
+  if(action==="callback"&&request.method==="GET"){
+   try{return await finishOAuth(request,env,provider);}
+   catch(e){return new Response("OAuth connection failed: "+String(e?.message||e).slice(0,200),{status:500});}
+  }
+  if(action==="start"&&request.method==="POST"){
+   if(!authorized(request,env))return json({error:"Unauthorized"},401);
+   try{const response=await startOAuth(request,env,provider);return json({authorization_url:response.headers.get("location")});}
+   catch(e){return json({error:String(e?.message||e).slice(0,300)},400);}
+  }
+  if(action==="disconnect"&&request.method==="DELETE"){
+   if(!authorized(request,env))return json({error:"Unauthorized"},401);
+   return await disconnectOAuth(env,provider);
+  }
+ }
+ if(request.method==="GET"&&url.pathname==="/oauth/status"){
+  if(!authorized(request,env))return json({error:"Unauthorized"},401);
+  try{return json(await oauthStatus(env));}catch(e){return json({error:String(e?.message||e)},500);}
  }
  if(request.method==="GET"&&url.pathname==="/tools"){
   if(!authorized(request,env))return json({error:"Unauthorized"},401);
