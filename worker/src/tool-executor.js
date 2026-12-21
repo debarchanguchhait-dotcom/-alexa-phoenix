@@ -55,6 +55,39 @@ async function notionRead(env,input){
  }
  throw new Error("Supported Notion actions are search, page and blocks.");
 }
+async function googleRequest(env, path) {
+ const token = await getGoogleAccessToken(env);
+ const response = await fetch("https://www.googleapis.com" + path, { headers:{authorization:"Bearer "+token} });
+ const data = await response.json().catch(() => ({}));
+ if (!response.ok) throw new Error("Google API " + response.status + ": " + (data.error?.message || "request failed"));
+ return data;
+}
+async function gmailRead(env,input) {
+ const action=String(input.action||"search");
+ if(action==="search") {
+  const params=new URLSearchParams({q:String(input.query||"newer_than:30d").slice(0,300),maxResults:String(Math.min(Math.max(Number(input.max_results)||10,1),20))});
+  const data=await googleRequest(env,"/gmail/v1/users/me/messages?"+params.toString());
+  return {resultSizeEstimate:data.resultSizeEstimate||0,messages:(data.messages||[]).map(m=>({id:m.id,threadId:m.threadId}))};
+ }
+ if(action==="message") {
+  const id=String(input.message_id||"");
+  if(!/^[A-Za-z0-9_-]{1,160}$/.test(id)) throw new Error("Provide a valid Gmail message ID.");
+  const params=new URLSearchParams({format:"metadata"}); for(const h of ["From","To","Subject","Date"])params.append("metadataHeaders",h);
+  const data=await googleRequest(env,"/gmail/v1/users/me/messages/"+encodeURIComponent(id)+"?"+params.toString());
+  const headers=Object.fromEntries((data.payload?.headers||[]).map(h=>[String(h.name).toLowerCase(),h.value]));
+  return {id:data.id,threadId:data.threadId,snippet:data.snippet||"",from:headers.from||"",to:headers.to||"",subject:headers.subject||"",date:headers.date||"",labelIds:data.labelIds||[]};
+ }
+ throw new Error("Supported Gmail actions are search and message.");
+}
+async function calendarRead(env,input) {
+ const now=new Date(), start=input.time_min?new Date(input.time_min):now, end=input.time_max?new Date(input.time_max):new Date(now.getTime()+30*86400000);
+ if(Number.isNaN(start.getTime())||Number.isNaN(end.getTime())||end<=start)throw new Error("Provide a valid time_min and later time_max.");
+ const limit=Math.min(Math.max(Number(input.max_results)||20,1),50);
+ const calendarId=String(input.calendar_id||"primary").slice(0,200);
+ const params=new URLSearchParams({timeMin:start.toISOString(),timeMax:end.toISOString(),maxResults:String(limit),singleEvents:"true",orderBy:"startTime"});
+ const data=await googleRequest(env,"/calendar/v3/calendars/"+encodeURIComponent(calendarId)+"/events?"+params.toString());
+ return {timeMin:data.timeMin,timeMax:data.timeMax,items:(data.items||[]).map(e=>({id:e.id,summary:e.summary||"(No title)",description:e.description?String(e.description).slice(0,1000):"",start:e.start?.dateTime||e.start?.date||"",end:e.end?.dateTime||e.end?.date||"",location:e.location||"",htmlLink:e.htmlLink||"",status:e.status||""}))};
+}
 export async function executeReadTool(env,tool,input={}){
  if(tool==="github.read" && input.action==="repo"){
   const owner=String(input.owner||"").trim(),repo=String(input.repo||"").trim();
@@ -71,7 +104,7 @@ export async function executeReadTool(env,tool,input={}){
   const content=data.encoding==="base64"?atob(data.content.replace(/\s/g,"")):data.content;
   return {path:data.path,size:data.size,sha:data.sha,html_url:data.html_url,content:content.slice(0,30000)};
  }
- if(tool==="notion.read")return await notionRead(env,input);
+ if(tool==="notion.read")return await notionRead(env,input);\n if(tool==="gmail.read")return await gmailRead(env,input);\n if(tool==="calendar.read")return await calendarRead(env,input);
  if(tool==="cloudflare.read" && input.action==="workers.list"){
   const data=await cloudflareRequest(env,"/workers/scripts");
   return data.map(w=>({id:w.id,created_on:w.created_on,modified_on:w.modified_on,usage_model:w.usage_model})); 
