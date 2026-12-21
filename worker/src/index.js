@@ -1,4 +1,5 @@
 import { listTools, toolsForAgent } from "./tool-registry.js";
+import { executeReadTool } from "./tool-executor.js";
 
 const AGENCY_REF = "dca2ec4dfad654e7e0b355786aa79566ecdeb7d1";
 const AGENCY_README = "https://raw.githubusercontent.com/msitarzewski/agency-agents/" + AGENCY_REF + "/README.md";
@@ -145,8 +146,19 @@ export default {async fetch(request,env){
   if(!authorized(request,env))return json({error:"Unauthorized"},401);
   const category=url.searchParams.get("category")||undefined;
   const agent=url.searchParams.get("agent")||undefined;
-  const tools=agent?toolsForAgent(agent).filter(t=>!category||t.category===category):listTools({category});
+  const tools=agent?toolsForAgent(agent,env).filter(t=>!category||t.category===category):listTools({category,env});
   return json({count:tools.length,enabled:tools.filter(t=>t.enabled).length,approval_required:tools.filter(t=>t.approval==="required").length,tools});
+ }
+ if(request.method==="POST"&&url.pathname==="/execute"){
+  if(!authorized(request,env))return json({error:"Unauthorized"},401);
+  let body;try{body=await request.json();}catch{return json({error:"Request body must be valid JSON"},400);}
+  const tool=String(body.tool||"");
+  const agent=String(body.agent||"").toLowerCase();
+  const allowed=toolsForAgent(agent,env).some(item=>item.id===tool&&item.enabled);
+  if(!allowed)return json({error:"This agent is not permitted to use this connected tool, or it is not configured."},403);
+  if(!["github.repo","github.file","cloudflare.workers.list","cloudflare.worker.settings"].includes(tool))return json({error:"Only approved read-only adapters are available."},403);
+  try{return json({tool,agent,result:await executeReadTool(env,tool,body.input||{})});}
+  catch(e){return json({error:String(e?.message||e).slice(0,500)},502);}
  }
  if(request.method==="GET"&&url.pathname==="/providers"){
   if(!authorized(request,env))return json({error:"Unauthorized"},401);
