@@ -43,17 +43,21 @@ const AGENT_TOOL_POLICIES = Object.freeze({
   "customer-support": ["gmail.read", "notion.read", "files.read"]
 });
 
-export function listTools({ category, includeDisabled = true } = {}) {
+export function listTools({ category, includeDisabled = true, env } = {}) {
+  const available = {
+    github: Boolean(env?.GITHUB_TOKEN),
+    cloudflare: Boolean(env?.CLOUDFLARE_API_TOKEN && env?.CLOUDFLARE_ACCOUNT_ID)
+  };
   return TOOL_REGISTRY.filter(tool =>
     (!category || tool.category === category) &&
-    (includeDisabled || tool.enabled)
-  );
+    (includeDisabled || (tool.provider in available && available[tool.provider] && tool.id.endsWith(".read")))
+  ).map(tool => ({ ...tool, enabled: tool.id.endsWith(".read") && Boolean(available[tool.provider]) }));
 }
 
-export function toolsForAgent(agentDivision) {
+export function toolsForAgent(agentDivision, env) {
   const key = String(agentDivision || "").toLowerCase();
   const allowed = AGENT_TOOL_POLICIES[key] || ["browser.research", "files.read"];
-  return TOOL_REGISTRY.filter(tool => allowed.includes(tool.id));
+  return listTools({ env }).filter(tool => allowed.includes(tool.id));
 }
 
 /**
