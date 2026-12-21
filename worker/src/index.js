@@ -156,7 +156,7 @@ export default {async fetch(request,env){
   const agent=String(body.agent||"").toLowerCase();
   const allowed=toolsForAgent(agent,env).some(item=>item.id===tool&&item.enabled);
   if(!allowed)return json({error:"This agent is not permitted to use this connected tool, or it is not configured."},403);
-  if(!["github.repo","github.file","cloudflare.workers.list","cloudflare.worker.settings"].includes(tool))return json({error:"Only approved read-only adapters are available."},403);
+  if(!["github.read","cloudflare.read"].includes(tool))return json({error:"Only approved read-only adapters are available."},403);
   try{return json({tool,agent,result:await executeReadTool(env,tool,body.input||{})});}
   catch(e){return json({error:String(e?.message||e).slice(0,500)},502);}
  }
