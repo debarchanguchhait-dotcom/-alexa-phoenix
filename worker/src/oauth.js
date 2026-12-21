@@ -119,7 +119,7 @@ export async function finishOAuth(request, env, provider) {
   } else {
     form.set("client_id", p.clientId); form.set("client_secret", p.clientSecret);
   }
-  const response = await fetch(p.token, { method: "POST", headers, body: form });
+  const response = await fetch(p.token, { method: "POST", headers, body: tokenBody });
   const tokens = await response.json().catch(() => ({}));
   if (!response.ok || tokens.error) {
     return new Response("OAuth token exchange failed: " + String(tokens.error_description || tokens.error || response.status).slice(0, 180), { status: 502 });
