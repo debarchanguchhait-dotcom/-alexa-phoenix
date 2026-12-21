@@ -81,34 +81,8 @@ async function loadAgent(agent){
  if(!role.trim())throw new Error("Specialist instruction file is empty");
  return role.slice(0,22000);
 }
-export default {async fetch(request,env){
- const url=new URL(request.url);
- if(request.method==="GET"&&url.pathname==="/app")return new Response(DASHBOARD,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store"}});
- if(request.method==="GET"&&url.pathname==="/health")return json({ok:true,service:"ALEXA Phoenix API"});
- if(request.method==="GET"&&url.pathname==="/")return json({service:"ALEXA Phoenix",endpoints:["/app","/health","/agents","/agents/{division}/{file}","/providers","GET /tasks","POST /tasks"]});
- if(request.method==="GET"&&url.pathname==="/agents"){
-  try{const agents=await agencyAgents();return json({source:"msitarzewski/agency-agents",pinned_commit:AGENCY_REF,count:agents.length,agents});}
-  catch(e){return json({error:String(e.message||e)},502);}
- }
- if(request.method==="GET"&&url.pathname.startsWith("/agents/")){
-  const requested=url.pathname.slice(8);
-  if(!/^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+\.md$/.test(requested))return json({error:"Use /agents/{division}/{file}.md"},400);
-  try{const agents=await agencyAgents();const agent=agents.find(a=>a.path===requested);if(!agent)return json({error:"Agent not found in the approved catalogue"},404);return new Response(await loadAgent(agent),{headers:{"content-type":"text/markdown; charset=utf-8","cache-control":"public, max-age=300"}});}
-  catch(e){return json({error:String(e.message||e)},502);}
- }
- if(request.method==="GET"&&url.pathname==="/providers"){
-  if(!authorized(request,env))return json({error:"Unauthorized"},401);
-  return json({providers:parseProviders(env).map(p=>({name:p.name,model:p.model,base_url:p.base_url}))});
- }
- if(url.pathname==="/tasks"&&request.method==="GET"){if(!authorized(request,env))return json({error:"Unauthorized"},401);const rows=await env.DB.prepare("SELECT id,title,status,result,created_at FROM tasks ORDER BY created_at DESC LIMIT 50").all();return json({tasks:rows.results||[]});}
- if(url.pathname!=="/tasks"||request.method!=="POST")return json({error:"Not found"},404);
- if(!authorized(request,env))return json({error:"Unauthorized"},401);
- let body;try{body=await request.json();}catch{return json({error:"Request body must be valid JSON"},400);}
- const title=typeof body.title==="string"?body.title.trim():"";
- const instructions=typeof body.instructions==="string"?body.instructions.trim():"";
- if(!title||title.length>200||!instructions||instructions.length>12000)return json({error:"Provide a title (max 200 chars) and instructions (max 12000 chars)"},400);
- const id=crypto.randomUUID();
- await env.DB.prepare("INSERT INTO tasks (id,title,status) VALUES (?,?,'running')").bind(id,title).run();
+async function processTask(env,id,body){
+ await env.DB.prepare("UPDATE tasks SET status='running' WHERE id=?").bind(id).run();
  try{
   const agents=await agencyAgents();
   const teamMode=body.team===true||body.mode==="team";
@@ -145,6 +119,40 @@ export default {async fetch(request,env){
  }catch(e){
   const message=String(e?.message||"Task failed").slice(0,1000);
   await env.DB.prepare("UPDATE tasks SET status='failed',result=? WHERE id=?").bind(message,id).run();
-  return json({id,status:"failed",error:message},502);
+  throw e;
  }
-}};
+}
+export default {async fetch(request,env){
+ const url=new URL(request.url);
+ if(request.method==="GET"&&url.pathname==="/app")return new Response(DASHBOARD,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store"}});
+ if(request.method==="GET"&&url.pathname==="/health")return json({ok:true,service:"ALEXA Phoenix API"});
+ if(request.method==="GET"&&url.pathname==="/")return json({service:"ALEXA Phoenix",endpoints:["/app","/health","/agents","/agents/{division}/{file}","/providers","GET /tasks","POST /tasks"]});
+ if(request.method==="GET"&&url.pathname==="/agents"){
+  try{const agents=await agencyAgents();return json({source:"msitarzewski/agency-agents",pinned_commit:AGENCY_REF,count:agents.length,agents});}
+  catch(e){return json({error:String(e.message||e)},502);}
+ }
+ if(request.method==="GET"&&url.pathname.startsWith("/agents/")){
+  const requested=url.pathname.slice(8);
+  if(!/^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+\.md$/.test(requested))return json({error:"Use /agents/{division}/{file}.md"},400);
+  try{const agents=await agencyAgents();const agent=agents.find(a=>a.path===requested);if(!agent)return json({error:"Agent not found in the approved catalogue"},404);return new Response(await loadAgent(agent),{headers:{"content-type":"text/markdown; charset=utf-8","cache-control":"public, max-age=300"}});}
+  catch(e){return json({error:String(e.message||e)},502);}
+ }
+ if(request.method==="GET"&&url.pathname==="/providers"){
+  if(!authorized(request,env))return json({error:"Unauthorized"},401);
+  return json({providers:parseProviders(env).map(p=>({name:p.name,model:p.model,base_url:p.base_url}))});
+ }
+ if(url.pathname==="/tasks"&&request.method==="GET"){if(!authorized(request,env))return json({error:"Unauthorized"},401);const rows=await env.DB.prepare("SELECT id,title,status,result,created_at FROM tasks ORDER BY created_at DESC LIMIT 50").all();return json({tasks:rows.results||[]});}
+ if(url.pathname!=="/tasks"||request.method!=="POST")return json({error:"Not found"},404);
+ if(!authorized(request,env))return json({error:"Unauthorized"},401);
+ let body;try{body=await request.json();}catch{return json({error:"Request body must be valid JSON"},400);}
+ const title=typeof body.title==="string"?body.title.trim():"";
+ const instructions=typeof body.instructions==="string"?body.instructions.trim():"";
+ if(!title||title.length>200||!instructions||instructions.length>12000)return json({error:"Provide a title (max 200 chars) and instructions (max 12000 chars)"},400);
+ const id=crypto.randomUUID();
+ await env.DB.prepare("INSERT INTO tasks (id,title,status) VALUES (?,?,'queued')").bind(id,title).run();
+ try{await env.TASK_QUEUE.send({id,body});}catch(e){await env.DB.prepare("UPDATE tasks SET status='failed',result=? WHERE id=?").bind("Queue unavailable: "+String(e?.message||e),id).run();return json({id,status:"failed",error:"Queue unavailable"},503);}
+ return json({id,status:"queued",message:"Task accepted for background processing."},202);
+
+},
+ async queue(batch,env){for(const message of batch.messages){try{await processTask(env,message.body.id,message.body.body);message.ack();}catch(e){message.retry();}}}
+};
