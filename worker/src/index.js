@@ -1,3 +1,5 @@
+import { listTools, toolsForAgent } from "./tool-registry.js";
+
 const AGENCY_REF = "dca2ec4dfad654e7e0b355786aa79566ecdeb7d1";
 const AGENCY_README = "https://raw.githubusercontent.com/msitarzewski/agency-agents/" + AGENCY_REF + "/README.md";
 const AGENCY_RAW = "https://raw.githubusercontent.com/msitarzewski/agency-agents/" + AGENCY_REF + "/";
@@ -138,6 +140,13 @@ export default {async fetch(request,env){
   if(!/^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+\.md$/.test(requested))return json({error:"Use /agents/{division}/{file}.md"},400);
   try{const agents=await agencyAgents();const agent=agents.find(a=>a.path===requested);if(!agent)return json({error:"Agent not found in the approved catalogue"},404);return new Response(await loadAgent(agent),{headers:{"content-type":"text/markdown; charset=utf-8","cache-control":"public, max-age=300"}});}
   catch(e){return json({error:String(e.message||e)},502);}
+ }
+ if(request.method==="GET"&&url.pathname==="/tools"){
+  if(!authorized(request,env))return json({error:"Unauthorized"},401);
+  const category=url.searchParams.get("category")||undefined;
+  const agent=url.searchParams.get("agent")||undefined;
+  const tools=agent?toolsForAgent(agent).filter(t=>!category||t.category===category):listTools({category});
+  return json({count:tools.length,enabled:tools.filter(t=>t.enabled).length,approval_required:tools.filter(t=>t.approval==="required").length,tools});
  }
  if(request.method==="GET"&&url.pathname==="/providers"){
   if(!authorized(request,env))return json({error:"Unauthorized"},401);
